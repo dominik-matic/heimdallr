@@ -24,8 +24,6 @@ const (
 type CheckRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Limit         int64                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
-	WindowSeconds int64                  `protobuf:"varint,3,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -67,24 +65,12 @@ func (x *CheckRequest) GetKey() string {
 	return ""
 }
 
-func (x *CheckRequest) GetLimit() int64 {
-	if x != nil {
-		return x.Limit
-	}
-	return 0
-}
-
-func (x *CheckRequest) GetWindowSeconds() int64 {
-	if x != nil {
-		return x.WindowSeconds
-	}
-	return 0
-}
-
 type CheckResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Allowed       bool                   `protobuf:"varint,1,opt,name=allowed,proto3" json:"allowed,omitempty"`
 	Remaining     int64                  `protobuf:"varint,2,opt,name=remaining,proto3" json:"remaining,omitempty"`
+	Limit         int64                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	RetryAfterMs  int64                  `protobuf:"varint,4,opt,name=retry_after_ms,json=retryAfterMs,proto3" json:"retry_after_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,18 +119,32 @@ func (x *CheckResponse) GetRemaining() int64 {
 	return 0
 }
 
+func (x *CheckResponse) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *CheckResponse) GetRetryAfterMs() int64 {
+	if x != nil {
+		return x.RetryAfterMs
+	}
+	return 0
+}
+
 var File_heimdallr_v1_heimdallr_proto protoreflect.FileDescriptor
 
 const file_heimdallr_v1_heimdallr_proto_rawDesc = "" +
 	"\n" +
-	"\x1cheimdallr/v1/heimdallr.proto\x12\fheimdallr.v1\"]\n" +
+	"\x1cheimdallr/v1/heimdallr.proto\x12\fheimdallr.v1\" \n" +
 	"\fCheckRequest\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12%\n" +
-	"\x0ewindow_seconds\x18\x03 \x01(\x03R\rwindowSeconds\"G\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"\x83\x01\n" +
 	"\rCheckResponse\x12\x18\n" +
 	"\aallowed\x18\x01 \x01(\bR\aallowed\x12\x1c\n" +
-	"\tremaining\x18\x02 \x01(\x03R\tremaining2O\n" +
+	"\tremaining\x18\x02 \x01(\x03R\tremaining\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x03R\x05limit\x12$\n" +
+	"\x0eretry_after_ms\x18\x04 \x01(\x03R\fretryAfterMs2O\n" +
 	"\vRateLimiter\x12@\n" +
 	"\x05Check\x12\x1a.heimdallr.v1.CheckRequest\x1a\x1b.heimdallr.v1.CheckResponseB$Z\"api/proto/heimdallr/v1;heimdallrv1b\x06proto3"
 

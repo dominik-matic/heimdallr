@@ -15,13 +15,15 @@ type Server struct {
 }
 
 func (s *Server) Check(ctx context.Context, req *pb.CheckRequest) (*pb.CheckResponse, error) {
-	allowed, remaining, err := s.limiter.Check(ctx, req.Key, req.Limit, req.WindowSeconds)
+	allowed, remaining, limit, retry_after_ms, err := s.limiter.Check(ctx, req.Key)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
 	return &pb.CheckResponse{
-		Allowed:   allowed,
-		Remaining: remaining,
+		Allowed:      allowed,
+		Remaining:    remaining,
+		Limit:        limit,
+		RetryAfterMs: retry_after_ms,
 	}, nil
 }
