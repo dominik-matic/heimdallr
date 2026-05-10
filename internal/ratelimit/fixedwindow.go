@@ -7,7 +7,7 @@ import (
 )
 
 type FixedWindowStore interface {
-	Increment(ctx context.Context, key string, ttl time.Duration) (int64, error)
+	Increment(ctx context.Context, key string, windowIdx int64) (int64, error)
 }
 
 type FixedWindowLimiter struct {
@@ -38,9 +38,9 @@ func (l *FixedWindowLimiter) Check(ctx context.Context, key string) (CheckResult
 	now := time.Now().Unix()
 	windowIdx := now / windowSeconds
 
-	memoryKey := fmt.Sprintf("fw:%s:%d", key, windowIdx)
+	storeKey := fmt.Sprintf("fw:%s", key)
 
-	count, err := l.store.Increment(ctx, memoryKey, l.window)
+	count, err := l.store.Increment(ctx, storeKey, windowIdx)
 	if err != nil {
 		return CheckResult{}, err
 	}

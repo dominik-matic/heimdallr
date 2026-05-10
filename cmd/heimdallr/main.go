@@ -19,7 +19,6 @@ import (
 
 func main() {
 	store := memorystore.NewFixedWindowStore()
-	defer store.Close()
 
 	limiter, err := ratelimit.NewFixedWindowLimiter(store, 10, 10*time.Second)
 	if err != nil {
