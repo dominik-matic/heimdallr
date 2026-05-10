@@ -62,6 +62,7 @@ func (f *FixedWindowStore) gc(interval time.Duration) {
 	}
 }
 
+// TODO: sharded locking when key counts grow
 func (f *FixedWindowStore) sweep() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
