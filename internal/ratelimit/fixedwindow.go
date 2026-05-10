@@ -16,6 +16,23 @@ type FixedWindowLimiter struct {
 	window time.Duration
 }
 
+func NewFixedWindowLimiter(store FixedWindowStore, limit int64, window time.Duration) (*FixedWindowLimiter, error) {
+	if store == nil {
+		return nil, fmt.Errorf("store cannot be nil")
+	}
+	if limit <= 0 {
+		return nil, fmt.Errorf("limit must be nonzero positive")
+	}
+	if window < time.Second {
+		return nil, fmt.Errorf("window must be at least one second long")
+	}
+	return &FixedWindowLimiter{
+		store:  store,
+		limit:  limit,
+		window: window,
+	}, nil
+}
+
 func (l *FixedWindowLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
 	windowSeconds := int64(l.window.Seconds())
 	now := time.Now().Unix()
