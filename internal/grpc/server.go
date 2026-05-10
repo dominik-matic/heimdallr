@@ -15,7 +15,7 @@ type Server struct {
 }
 
 func (s *Server) Check(ctx context.Context, req *pb.CheckRequest) (*pb.CheckResponse, error) {
-	allowed, remaining, limit, retry_after_ms, err := s.limiter.Check(ctx, req.Key)
+	allowed, remaining, limit, retryAfterMs, err := s.limiter.Check(ctx, req.Key)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
@@ -24,6 +24,6 @@ func (s *Server) Check(ctx context.Context, req *pb.CheckRequest) (*pb.CheckResp
 		Allowed:      allowed,
 		Remaining:    remaining,
 		Limit:        limit,
-		RetryAfterMs: retry_after_ms,
+		RetryAfterMs: retryAfterMs,
 	}, nil
 }
