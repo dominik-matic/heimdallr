@@ -59,3 +59,6 @@ func (l *FixedWindowLimiter) Check(ctx context.Context, key string) (CheckResult
 		RetryAfterMs: retryAfterMs,
 	}, nil
 }
+
+// force compiler to check that FixedWindowLimiter satisfies Limiter
+var _ Limiter = (*FixedWindowLimiter)(nil)
