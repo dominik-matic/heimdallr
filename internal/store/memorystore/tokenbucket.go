@@ -20,20 +20,36 @@ type TokenBucketStore struct {
 	maxTokens  int64
 	refillRate float64 // tokens per second
 	state      map[string]bucketState
+	stop       chan struct{}
+	stopOnce   sync.Once
 }
 
-func NewTokenBucketStore(maxTokens int64, refillRate float64) (*TokenBucketStore, error) {
+func NewTokenBucketStore(maxTokens int64, refillRate float64, gcInterval time.Duration) (*TokenBucketStore, error) {
 	if maxTokens < 1 {
 		return nil, fmt.Errorf("maxTokens must be >= 1")
 	}
 	if refillRate <= 0 {
 		return nil, fmt.Errorf("refillRate must be > 0")
 	}
-	return &TokenBucketStore{
+	if gcInterval <= 0 {
+		return nil, fmt.Errorf("gcInterval must be > 0")
+	}
+	tbStore := &TokenBucketStore{
 		maxTokens:  maxTokens,
 		refillRate: refillRate,
 		state:      make(map[string]bucketState),
-	}, nil
+		stop:       make(chan struct{}),
+	}
+
+	go tbStore.gc(gcInterval)
+
+	return tbStore, nil
+}
+
+func (t *TokenBucketStore) Close() {
+	t.stopOnce.Do(func() {
+		close(t.stop)
+	})
 }
 
 func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string, now time.Time) (bool, float64, int64, error) {
@@ -66,6 +82,33 @@ func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string, now
 
 	remaining := math.Floor(newTokens)
 	return allowed, remaining, retryAfterMs, nil
+}
+
+func (t *TokenBucketStore) gc(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			t.sweep()
+		case <-t.stop:
+			return
+		}
+	}
+}
+
+// replace with sharding approach later
+func (t *TokenBucketStore) sweep() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	for key, bucket := range t.state {
+		elapsed := now.Sub(bucket.lastRefill).Seconds()
+		if bucket.tokens+elapsed*t.refillRate >= float64(t.maxTokens) {
+			delete(t.state, key)
+		}
+	}
 }
 
 var _ ratelimit.TokenBucketStore = (*TokenBucketStore)(nil)

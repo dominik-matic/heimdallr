@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	pb "github.com/dominik-matic/heimdallr/api/proto/heimdallr/v1"
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
@@ -18,13 +19,18 @@ import (
 
 func main() {
 	//store := memorystore.NewFixedWindowStore()
-	store, err := memorystore.NewTokenBucketStore(60, 0.5)
+	//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
+	//store, err := memorystore.NewSlidingLogStore(10, 10*time.Second, time.Minute)
+	store, err := memorystore.NewSlidingCounterStore(10, 10*time.Second)
 	if err != nil {
-		log.Fatalf("could not instantiate tocken bucket store: %v", err)
+		log.Fatalf("could not instantiate store: %v", err)
 	}
+	//defer store.Close()
 
 	//limiter, err := ratelimit.NewFixedWindowLimiter(store, 10, 10*time.Second)
-	limiter, err := ratelimit.NewTokenBucketLimiter(store, 60, 0.5)
+	//limiter, err := ratelimit.NewTokenBucketLimiter(store, 60, 0.5)
+	//limiter, err := ratelimit.NewSlidingLogLimiter(store, 10, 10*time.Second)
+	limiter, err := ratelimit.NewSlidingCounterLimiter(store, 10, 10*time.Second)
 	if err != nil {
 		log.Fatalf("could not instantiate the limiter: %v", err)
 	}
