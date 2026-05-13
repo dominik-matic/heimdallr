@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net"
 	"os"
@@ -13,27 +14,51 @@ import (
 	"github.com/dominik-matic/heimdallr/internal/grpcserver"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 	"github.com/dominik-matic/heimdallr/internal/store/memorystore"
+	"github.com/dominik-matic/heimdallr/internal/store/redisstore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
 
 func main() {
-	//store := memorystore.NewFixedWindowStore()
-	//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
-	//store, err := memorystore.NewSlidingLogStore(10, 10*time.Second, time.Minute)
-	store, err := memorystore.NewSlidingCounterStore(10, 10*time.Second)
-	if err != nil {
-		log.Fatalf("could not instantiate store: %v", err)
-	}
-	//defer store.Close()
 
-	//limiter, err := ratelimit.NewFixedWindowLimiter(store, 10, 10*time.Second)
+	ctx := context.Background()
+
+	backend := os.Getenv("HEIMDALLR_BACKEND")
+
+	var fwStore ratelimit.FixedWindowStore
+
+	switch backend {
+	case "redis":
+		redisURL := os.Getenv("HEIMDALLR_REDIS_URL")
+		client, err := redisstore.NewClient(ctx, redisstore.Config{URL: redisURL})
+		if err != nil {
+			log.Fatalf("redis client: %v", err)
+		}
+		defer client.Close()
+		fwStore, err = redisstore.NewFixedWindowStore(client, 10*time.Second)
+		if err != nil {
+			log.Fatalf("redis fixed window store: %v", err)
+		}
+	case "memory", "":
+		fwStore = memorystore.NewFixedWindowStore()
+		//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
+		//store, err := memorystore.NewSlidingLogStore(10, 10*time.Second, time.Minute)
+		//store, err := memorystore.NewSlidingCounterStore(10, 10*time.Second)
+		//defer store.Close()
+		//if err != nil {
+		//	log.Fatalf("could not instantiate store: %v", err)
+		//}
+	default:
+		log.Fatalf("unkown backend %q", backend)
+	}
+
+	limiter, err := ratelimit.NewFixedWindowLimiter(fwStore, 10, 10*time.Second)
 	//limiter, err := ratelimit.NewTokenBucketLimiter(store, 60, 0.5)
 	//limiter, err := ratelimit.NewSlidingLogLimiter(store, 10, 10*time.Second)
-	limiter, err := ratelimit.NewSlidingCounterLimiter(store, 10, 10*time.Second)
-	if err != nil {
-		log.Fatalf("could not instantiate the limiter: %v", err)
-	}
+	//limiter, err := ratelimit.NewSlidingCounterLimiter(store, 10, 10*time.Second)
+	//if err != nil {
+	//	log.Fatalf("could not instantiate the limiter: %v", err)
+	//}
 
 	disp := dispatcher.NewDispatcher(limiter)
 	server := grpcserver.NewServer(disp)
