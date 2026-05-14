@@ -4,26 +4,19 @@ import (
 	"context"
 	"fmt"
 	"time"
-
-	"github.com/dominik-matic/heimdallr/internal/clock"
 )
 
 type FixedWindowStore interface {
-	Increment(ctx context.Context, key string, windowIdx int64) (int64, error)
+	Increment(ctx context.Context, key string) (bool, int64, int64, error)
 }
 
 type FixedWindowLimiter struct {
 	store  FixedWindowStore
 	limit  int64
 	window time.Duration
-	clock  clock.Clock
 }
 
 func NewFixedWindowLimiter(store FixedWindowStore, limit int64, window time.Duration) (*FixedWindowLimiter, error) {
-	return newFixedWindowLimiterWithClock(store, limit, window, clock.New())
-}
-
-func newFixedWindowLimiterWithClock(store FixedWindowStore, limit int64, window time.Duration, clk clock.Clock) (*FixedWindowLimiter, error) {
 	if store == nil {
 		return nil, fmt.Errorf("store cannot be nil")
 	}
@@ -37,27 +30,13 @@ func newFixedWindowLimiterWithClock(store FixedWindowStore, limit int64, window 
 		store:  store,
 		limit:  limit,
 		window: window,
-		clock:  clk,
 	}, nil
 }
 
 func (l *FixedWindowLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
-	windowSeconds := int64(l.window.Seconds())
-	now := l.clock.Now().Unix()
-	windowIdx := now / windowSeconds
-
-	storeKey := fmt.Sprintf("fw:%s", key)
-
-	count, err := l.store.Increment(ctx, storeKey, windowIdx)
+	allowed, remaining, retryAfterMs, err := l.store.Increment(ctx, key)
 	if err != nil {
 		return CheckResult{}, err
-	}
-
-	allowed := count <= l.limit
-	remaining := max(0, l.limit-count)
-	retryAfterMs := int64(0)
-	if !allowed {
-		retryAfterMs = (windowSeconds - (now % windowSeconds)) * 1000
 	}
 
 	return CheckResult{
