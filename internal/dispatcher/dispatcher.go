@@ -7,10 +7,10 @@ import (
 )
 
 type Dispatcher struct {
-	limiter ratelimit.Limiter
+	limiter *ratelimit.Limiter
 }
 
-func NewDispatcher(limiter ratelimit.Limiter) *Dispatcher {
+func NewDispatcher(limiter *ratelimit.Limiter) *Dispatcher {
 	return &Dispatcher{limiter: limiter}
 
 }
@@ -18,5 +18,3 @@ func NewDispatcher(limiter ratelimit.Limiter) *Dispatcher {
 func (d *Dispatcher) Check(ctx context.Context, key string) (ratelimit.CheckResult, error) {
 	return d.limiter.Check(ctx, key)
 }
-
-var _ ratelimit.Limiter = (*Dispatcher)(nil)

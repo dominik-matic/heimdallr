@@ -37,7 +37,7 @@ func NewTokenBucketStore(client *redis.Client, maxTokens int64, refillRate float
 	}, nil
 }
 
-func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string) (bool, int64, int64, error) {
+func (t *TokenBucketStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	result, err := t.script.Run(
 		ctx,
 		t.client,
@@ -54,4 +54,4 @@ func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string) (bo
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.TokenBucketStore = (*TokenBucketStore)(nil)
+var _ ratelimit.Store = (*TokenBucketStore)(nil)

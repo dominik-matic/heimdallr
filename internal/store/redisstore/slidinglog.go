@@ -38,7 +38,7 @@ func NewSlidingLogStore(client *redis.Client, logSize int64, window time.Duratio
 	}, nil
 }
 
-func (s *SlidingLogStore) TrimAndAdd(ctx context.Context, key string) (bool, int64, int64, error) {
+func (s *SlidingLogStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	result, err := s.script.Run(
 		ctx,
 		s.client,
@@ -55,4 +55,4 @@ func (s *SlidingLogStore) TrimAndAdd(ctx context.Context, key string) (bool, int
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.SlidingLogStore = (*SlidingLogStore)(nil)
+var _ ratelimit.Store = (*SlidingLogStore)(nil)

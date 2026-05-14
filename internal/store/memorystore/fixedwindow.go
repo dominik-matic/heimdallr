@@ -39,7 +39,7 @@ func newFixedWindowStoreWithClock(limit int64, window time.Duration, clk clock.C
 	}, nil
 }
 
-func (f *FixedWindowStore) Increment(ctx context.Context, key string) (bool, int64, int64, error) {
+func (f *FixedWindowStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -63,4 +63,4 @@ func (f *FixedWindowStore) Increment(ctx context.Context, key string) (bool, int
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.FixedWindowStore = (*FixedWindowStore)(nil)
+var _ ratelimit.Store = (*FixedWindowStore)(nil)

@@ -24,7 +24,7 @@ func main() {
 
 	backend := os.Getenv("HEIMDALLR_BACKEND")
 
-	var fwStore ratelimit.FixedWindowStore
+	var fwStore ratelimit.Store
 	//var tbStore ratelimit.TokenBucketStore
 	//var slStore ratelimit.SlidingLogStore
 	//var scStore ratelimit.SlidingCounterStore
@@ -60,7 +60,7 @@ func main() {
 		log.Fatalf("unkown backend %q", backend)
 	}
 
-	limiter, err := ratelimit.NewFixedWindowLimiter(fwStore, 10, 10*time.Second)
+	limiter, err := ratelimit.NewLimiter(fwStore, 10)
 	//limiter, err := ratelimit.NewTokenBucketLimiter(tbStore, 10, 1)
 	//limiter, err := ratelimit.NewSlidingLogLimiter(slStore, 10, 10*time.Second)
 	//limiter, err := ratelimit.NewSlidingCounterLimiter(scStore, 10, 10*time.Second)

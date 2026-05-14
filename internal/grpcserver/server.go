@@ -3,7 +3,7 @@ package grpcserver
 import (
 	"context"
 
-	"github.com/dominik-matic/heimdallr/internal/ratelimit"
+	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 
 	pb "github.com/dominik-matic/heimdallr/api/proto/heimdallr/v1"
 	"google.golang.org/grpc/codes"
@@ -12,15 +12,15 @@ import (
 
 type Server struct {
 	pb.UnimplementedRateLimiterServer
-	limiter ratelimit.Limiter
+	dispatcher *dispatcher.Dispatcher
 }
 
-func NewServer(limiter ratelimit.Limiter) *Server {
-	return &Server{limiter: limiter}
+func NewServer(disp *dispatcher.Dispatcher) *Server {
+	return &Server{dispatcher: disp}
 }
 
 func (s *Server) Check(ctx context.Context, req *pb.CheckRequest) (*pb.CheckResponse, error) {
-	result, err := s.limiter.Check(ctx, req.Key)
+	result, err := s.dispatcher.Check(ctx, req.Key)
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}

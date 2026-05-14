@@ -38,7 +38,7 @@ func NewSlidingCounterStore(client *redis.Client, limit int64, window time.Durat
 	}, nil
 }
 
-func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string) (bool, int64, int64, error) {
+func (s *SlidingCounterStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	result, err := s.script.Run(
 		ctx,
 		s.client,
@@ -55,4 +55,4 @@ func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string) 
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.SlidingCounterStore = (*SlidingCounterStore)(nil)
+var _ ratelimit.Store = (*SlidingCounterStore)(nil)

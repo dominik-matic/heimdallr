@@ -38,7 +38,7 @@ func NewFixedWindowStore(client *redis.Client, limit int64, window time.Duration
 	}, nil
 }
 
-func (f *FixedWindowStore) Increment(ctx context.Context, key string) (bool, int64, int64, error) {
+func (f *FixedWindowStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	result, err := f.script.Run(
 		ctx,
 		f.client,
@@ -55,4 +55,4 @@ func (f *FixedWindowStore) Increment(ctx context.Context, key string) (bool, int
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.FixedWindowStore = (*FixedWindowStore)(nil)
+var _ ratelimit.Store = (*FixedWindowStore)(nil)

@@ -42,7 +42,7 @@ func newSlidingCounterStoreWithClock(limit int64, window time.Duration, clk cloc
 	}, nil
 }
 
-func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string) (bool, int64, int64, error) {
+func (s *SlidingCounterStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -95,4 +95,4 @@ func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string) 
 	return allowed, remaining, retryAfterMs, nil
 }
 
-var _ ratelimit.SlidingCounterStore = (*SlidingCounterStore)(nil)
+var _ ratelimit.Store = (*SlidingCounterStore)(nil)

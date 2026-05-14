@@ -51,7 +51,7 @@ func (s *SlidingLogStore) Close() {
 	})
 }
 
-func (s *SlidingLogStore) TrimAndAdd(ctx context.Context, key string) (bool, int64, int64, error) {
+func (s *SlidingLogStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -114,4 +114,4 @@ func (s *SlidingLogStore) sweep() {
 	}
 }
 
-var _ ratelimit.SlidingLogStore = (*SlidingLogStore)(nil)
+var _ ratelimit.Store = (*SlidingLogStore)(nil)

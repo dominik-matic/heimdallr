@@ -59,7 +59,7 @@ func (t *TokenBucketStore) Close() {
 	})
 }
 
-func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string) (bool, int64, int64, error) {
+func (t *TokenBucketStore) Consume(ctx context.Context, key string) (bool, int64, int64, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.clock.Now()
@@ -119,4 +119,4 @@ func (t *TokenBucketStore) sweep() {
 	}
 }
 
-var _ ratelimit.TokenBucketStore = (*TokenBucketStore)(nil)
+var _ ratelimit.Store = (*TokenBucketStore)(nil)
