@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dominik-matic/heimdallr/internal/clock"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 )
 
@@ -17,9 +18,14 @@ type SlidingCounterStore struct {
 	currentIdx    int64
 	current       map[string]int64
 	previous      map[string]int64
+	clock         clock.Clock
 }
 
 func NewSlidingCounterStore(limit int64, window time.Duration) (*SlidingCounterStore, error) {
+	return newSlidingCounterStoreWithClock(limit, window, clock.New())
+}
+
+func newSlidingCounterStoreWithClock(limit int64, window time.Duration, clk clock.Clock) (*SlidingCounterStore, error) {
 	if limit < 1 {
 		return nil, fmt.Errorf("limit must be at least 1")
 	}
@@ -32,12 +38,15 @@ func NewSlidingCounterStore(limit int64, window time.Duration) (*SlidingCounterS
 		currentIdx:    -1,
 		current:       make(map[string]int64),
 		previous:      make(map[string]int64),
+		clock:         clk,
 	}, nil
 }
 
-func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string, now time.Time) (bool, int64, int64, error) {
+func (s *SlidingCounterStore) RollAndIncrement(ctx context.Context, key string) (bool, int64, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	now := s.clock.Now()
 
 	windowIdx := now.Unix() / s.windowSeconds
 

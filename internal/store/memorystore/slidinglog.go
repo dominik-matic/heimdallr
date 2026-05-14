@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dominik-matic/heimdallr/internal/clock"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 )
 
@@ -17,9 +18,14 @@ type SlidingLogStore struct {
 	state    map[string]*list.List
 	stop     chan struct{}
 	stopOnce sync.Once
+	clock    clock.Clock
 }
 
 func NewSlidingLogStore(logSize int64, window time.Duration, gcInterval time.Duration) (*SlidingLogStore, error) {
+	return newSlidingLogStoreWithClock(logSize, window, gcInterval, clock.New())
+}
+
+func newSlidingLogStoreWithClock(logSize int64, window time.Duration, gcInterval time.Duration, clk clock.Clock) (*SlidingLogStore, error) {
 	if logSize < 1 {
 		return nil, fmt.Errorf("logSize must be at least 1")
 	}
@@ -31,6 +37,7 @@ func NewSlidingLogStore(logSize int64, window time.Duration, gcInterval time.Dur
 		window:  window,
 		state:   make(map[string]*list.List),
 		stop:    make(chan struct{}),
+		clock:   clk,
 	}
 
 	go slStore.gc(gcInterval)
@@ -44,9 +51,12 @@ func (s *SlidingLogStore) Close() {
 	})
 }
 
-func (s *SlidingLogStore) TrimAndAdd(ctx context.Context, key string, now time.Time) (bool, int64, int64, error) {
+func (s *SlidingLogStore) TrimAndAdd(ctx context.Context, key string) (bool, int64, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	now := s.clock.Now()
+
 	log, ok := s.state[key]
 	if !ok {
 		log = list.New()
@@ -95,7 +105,7 @@ func (s *SlidingLogStore) gc(interval time.Duration) {
 func (s *SlidingLogStore) sweep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	now := s.clock.Now()
 	cutoff := now.Add(-s.window)
 	for key, log := range s.state {
 		if log.Back().Value.(time.Time).Before(cutoff) {

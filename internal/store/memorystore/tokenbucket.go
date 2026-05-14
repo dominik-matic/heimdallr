@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dominik-matic/heimdallr/internal/clock"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 )
 
@@ -22,9 +23,14 @@ type TokenBucketStore struct {
 	state      map[string]bucketState
 	stop       chan struct{}
 	stopOnce   sync.Once
+	clock      clock.Clock
 }
 
 func NewTokenBucketStore(maxTokens int64, refillRate float64, gcInterval time.Duration) (*TokenBucketStore, error) {
+	return newTokenBucketStoreWithClock(maxTokens, refillRate, gcInterval, clock.New())
+}
+
+func newTokenBucketStoreWithClock(maxTokens int64, refillRate float64, gcInterval time.Duration, clk clock.Clock) (*TokenBucketStore, error) {
 	if maxTokens < 1 {
 		return nil, fmt.Errorf("maxTokens must be >= 1")
 	}
@@ -39,6 +45,7 @@ func NewTokenBucketStore(maxTokens int64, refillRate float64, gcInterval time.Du
 		refillRate: refillRate,
 		state:      make(map[string]bucketState),
 		stop:       make(chan struct{}),
+		clock:      clk,
 	}
 
 	go tbStore.gc(gcInterval)
@@ -52,9 +59,10 @@ func (t *TokenBucketStore) Close() {
 	})
 }
 
-func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string, now time.Time) (bool, float64, int64, error) {
+func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string) (bool, int64, int64, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := t.clock.Now()
 
 	bucket, ok := t.state[key]
 	if !ok {
@@ -80,7 +88,7 @@ func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string, now
 	bucket.lastRefill = now
 	t.state[key] = bucket
 
-	remaining := math.Floor(newTokens)
+	remaining := int64(math.Floor(newTokens))
 	return allowed, remaining, retryAfterMs, nil
 }
 
@@ -102,7 +110,7 @@ func (t *TokenBucketStore) gc(interval time.Duration) {
 func (t *TokenBucketStore) sweep() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	now := time.Now()
+	now := t.clock.Now()
 	for key, bucket := range t.state {
 		elapsed := now.Sub(bucket.lastRefill).Seconds()
 		if bucket.tokens+elapsed*t.refillRate >= float64(t.maxTokens) {

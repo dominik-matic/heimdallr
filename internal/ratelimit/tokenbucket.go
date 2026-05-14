@@ -3,11 +3,10 @@ package ratelimit
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 type TokenBucketStore interface {
-	RefillAndConsume(ctx context.Context, key string, now time.Time) (bool, float64, int64, error)
+	RefillAndConsume(ctx context.Context, key string) (bool, int64, int64, error)
 }
 
 type TokenBucketLimiter struct {
@@ -35,13 +34,13 @@ func NewTokenBucketLimiter(store TokenBucketStore, maxTokens int64, refillRate f
 
 func (l *TokenBucketLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
 	storeKey := fmt.Sprintf("tb:%s", key)
-	allowed, remaining, retryAfterMs, err := l.store.RefillAndConsume(ctx, storeKey, time.Now())
+	allowed, remaining, retryAfterMs, err := l.store.RefillAndConsume(ctx, storeKey)
 	if err != nil {
 		return CheckResult{}, err
 	}
 	return CheckResult{
 		Allowed:      allowed,
-		Remaining:    int64(remaining),
+		Remaining:    remaining,
 		Limit:        l.maxTokens,
 		RetryAfterMs: retryAfterMs,
 	}, nil

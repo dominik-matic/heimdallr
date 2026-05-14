@@ -7,7 +7,7 @@ import (
 )
 
 type SlidingCounterStore interface {
-	RollAndIncrement(ctx context.Context, key string, now time.Time) (bool, int64, int64, error)
+	RollAndIncrement(ctx context.Context, key string) (bool, int64, int64, error)
 }
 
 type SlidingCounterLimiter struct {
@@ -34,10 +34,9 @@ func NewSlidingCounterLimiter(store SlidingCounterStore, limit int64, window tim
 }
 
 func (s *SlidingCounterLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
-	now := time.Now()
 	storeKey := fmt.Sprintf("sc:%s", key)
 
-	allowed, remaining, retryAfterMs, err := s.store.RollAndIncrement(ctx, storeKey, now)
+	allowed, remaining, retryAfterMs, err := s.store.RollAndIncrement(ctx, storeKey)
 	if err != nil {
 		return CheckResult{}, err
 	}

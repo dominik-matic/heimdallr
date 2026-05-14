@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/dominik-matic/heimdallr/internal/clock"
 )
 
 type FixedWindowStore interface {
@@ -14,9 +16,14 @@ type FixedWindowLimiter struct {
 	store  FixedWindowStore
 	limit  int64
 	window time.Duration
+	clock  clock.Clock
 }
 
 func NewFixedWindowLimiter(store FixedWindowStore, limit int64, window time.Duration) (*FixedWindowLimiter, error) {
+	return newFixedWindowLimiterWithClock(store, limit, window, clock.New())
+}
+
+func newFixedWindowLimiterWithClock(store FixedWindowStore, limit int64, window time.Duration, clk clock.Clock) (*FixedWindowLimiter, error) {
 	if store == nil {
 		return nil, fmt.Errorf("store cannot be nil")
 	}
@@ -30,12 +37,13 @@ func NewFixedWindowLimiter(store FixedWindowStore, limit int64, window time.Dura
 		store:  store,
 		limit:  limit,
 		window: window,
+		clock:  clk,
 	}, nil
 }
 
 func (l *FixedWindowLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
 	windowSeconds := int64(l.window.Seconds())
-	now := time.Now().Unix()
+	now := l.clock.Now().Unix()
 	windowIdx := now / windowSeconds
 
 	storeKey := fmt.Sprintf("fw:%s", key)

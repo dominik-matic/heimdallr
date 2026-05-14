@@ -7,7 +7,7 @@ import (
 )
 
 type SlidingLogStore interface {
-	TrimAndAdd(ctx context.Context, key string, now time.Time) (bool, int64, int64, error)
+	TrimAndAdd(ctx context.Context, key string) (bool, int64, int64, error)
 }
 
 type SlidingLogLimiter struct {
@@ -35,7 +35,7 @@ func NewSlidingLogLimiter(store SlidingLogStore, logSize int64, window time.Dura
 
 func (s *SlidingLogLimiter) Check(ctx context.Context, key string) (CheckResult, error) {
 	storeKey := fmt.Sprintf("sl:%s", key)
-	allowed, remaining, retryAfterMs, err := s.store.TrimAndAdd(ctx, storeKey, time.Now())
+	allowed, remaining, retryAfterMs, err := s.store.TrimAndAdd(ctx, storeKey)
 	if err != nil {
 		return CheckResult{}, err
 	}
