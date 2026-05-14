@@ -34,13 +34,19 @@ func NewFixedWindowStore(client *redis.Client, window time.Duration) (*FixedWind
 }
 
 func (f *FixedWindowStore) Increment(ctx context.Context, key string, windowIdx int64) (int64, error) {
-	return f.script.Run(
+	count, err := f.script.Run(
 		ctx,
 		f.client,
 		[]string{key},
 		f.windowSeconds,
 		windowIdx,
 	).Int64()
+
+	if err != nil {
+		return 0, fmt.Errorf("fixed window script run failed: %w", err)
+	}
+
+	return count, nil
 }
 
 var _ ratelimit.FixedWindowStore = (*FixedWindowStore)(nil)

@@ -7,13 +7,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	pb "github.com/dominik-matic/heimdallr/api/proto/heimdallr/v1"
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 	"github.com/dominik-matic/heimdallr/internal/grpcserver"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
-	"github.com/dominik-matic/heimdallr/internal/store/memorystore"
 	"github.com/dominik-matic/heimdallr/internal/store/redisstore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -25,7 +23,8 @@ func main() {
 
 	backend := os.Getenv("HEIMDALLR_BACKEND")
 
-	var fwStore ratelimit.FixedWindowStore
+	//var fwStore ratelimit.FixedWindowStore
+	var tbStore ratelimit.TokenBucketStore
 
 	switch backend {
 	case "redis":
@@ -35,12 +34,16 @@ func main() {
 			log.Fatalf("redis client: %v", err)
 		}
 		defer client.Close()
-		fwStore, err = redisstore.NewFixedWindowStore(client, 10*time.Second)
+		//fwStore, err = redisstore.NewFixedWindowStore(client, 10*time.Second)
+		//if err != nil {
+		//			log.Fatalf("redis fixed window store: %v", err)
+		//}
+		tbStore, err = redisstore.NewTokenBucketStore(client, 10, 1)
 		if err != nil {
-			log.Fatalf("redis fixed window store: %v", err)
+			log.Fatalf("redis token bucket store: %v", err)
 		}
 	case "memory", "":
-		fwStore = memorystore.NewFixedWindowStore()
+		//fwStore = memorystore.NewFixedWindowStore()
 		//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
 		//store, err := memorystore.NewSlidingLogStore(10, 10*time.Second, time.Minute)
 		//store, err := memorystore.NewSlidingCounterStore(10, 10*time.Second)
@@ -52,8 +55,8 @@ func main() {
 		log.Fatalf("unkown backend %q", backend)
 	}
 
-	limiter, err := ratelimit.NewFixedWindowLimiter(fwStore, 10, 10*time.Second)
-	//limiter, err := ratelimit.NewTokenBucketLimiter(store, 60, 0.5)
+	//limiter, err := ratelimit.NewFixedWindowLimiter(fwStore, 10, 10*time.Second)
+	limiter, err := ratelimit.NewTokenBucketLimiter(tbStore, 10, 1)
 	//limiter, err := ratelimit.NewSlidingLogLimiter(store, 10, 10*time.Second)
 	//limiter, err := ratelimit.NewSlidingCounterLimiter(store, 10, 10*time.Second)
 	//if err != nil {

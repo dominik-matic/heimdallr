@@ -46,7 +46,7 @@ func (t *TokenBucketStore) RefillAndConsume(ctx context.Context, key string) (bo
 		t.refillRate,
 	).Slice()
 	if err != nil {
-		return false, 0, 0, err
+		return false, 0, 0, fmt.Errorf("token bucket script run failed: %w", err)
 	}
 	allowed := result[0].(int64) == 1
 	remaining := result[1].(int64)
