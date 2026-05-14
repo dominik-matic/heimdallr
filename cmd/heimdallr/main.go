@@ -26,7 +26,8 @@ func main() {
 
 	//var fwStore ratelimit.FixedWindowStore
 	//var tbStore ratelimit.TokenBucketStore
-	var slStore ratelimit.SlidingLogStore
+	//var slStore ratelimit.SlidingLogStore
+	var scStore ratelimit.SlidingCounterStore
 
 	switch backend {
 	case "redis":
@@ -44,7 +45,8 @@ func main() {
 		//if err != nil {
 		//	log.Fatalf("redis token bucket store: %v", err)
 		//}
-		slStore, err = redisstore.NewSlidingLogStore(client, 10, 10*time.Second)
+		//slStore, err = redisstore.NewSlidingLogStore(client, 10, 10*time.Second)
+		scStore, err = redisstore.NewSlidingCounterStore(client, 10, 10*time.Second)
 	case "memory", "":
 		//fwStore = memorystore.NewFixedWindowStore()
 		//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
@@ -60,8 +62,8 @@ func main() {
 
 	//limiter, err := ratelimit.NewFixedWindowLimiter(fwStore, 10, 10*time.Second)
 	//limiter, err := ratelimit.NewTokenBucketLimiter(tbStore, 10, 1)
-	limiter, err := ratelimit.NewSlidingLogLimiter(slStore, 10, 10*time.Second)
-	//limiter, err := ratelimit.NewSlidingCounterLimiter(store, 10, 10*time.Second)
+	//limiter, err := ratelimit.NewSlidingLogLimiter(slStore, 10, 10*time.Second)
+	limiter, err := ratelimit.NewSlidingCounterLimiter(scStore, 10, 10*time.Second)
 	//if err != nil {
 	//	log.Fatalf("could not instantiate the limiter: %v", err)
 	//}
