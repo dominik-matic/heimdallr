@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -12,63 +14,116 @@ import (
 	pb "github.com/dominik-matic/heimdallr/api/proto/heimdallr/v1"
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 	"github.com/dominik-matic/heimdallr/internal/grpcserver"
-	"github.com/dominik-matic/heimdallr/internal/ratelimit"
+	"github.com/dominik-matic/heimdallr/internal/policy"
 	"github.com/dominik-matic/heimdallr/internal/store/redisstore"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
 
+const (
+	Version           = "dev"
+	defaultPolicyPath = "./policy.yml"
+	defaultBackend    = BackendMemory
+	defaultGcInterval = time.Second
+)
+
 func main() {
+	var (
+		policyPath  = flag.String("policy", "", "path to policy YAML file")
+		backend     = flag.String("backend", "", "which backend to use, options: memory, redis")
+		gcInterval  = flag.Duration("gcinterval", 0, "garbage collector interval, only relevant for memory backend")
+		showVersion = flag.Bool("version", false, "print version and exit")
+	)
 
-	ctx := context.Background()
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "heimdallr - distributed gRPC rate limiter\n\n")
+		fmt.Fprintf(os.Stderr, "Usage:\n %s [flags]\n\nFlags:\n", os.Args[0])
+		flag.PrintDefaults()
+	}
 
-	backend := os.Getenv("HEIMDALLR_BACKEND")
+	flag.Parse()
 
-	var fwStore ratelimit.Store
-	//var tbStore ratelimit.TokenBucketStore
-	//var slStore ratelimit.SlidingLogStore
-	//var scStore ratelimit.SlidingCounterStore
+	if *showVersion {
+		fmt.Printf("heimdallr %s\n", Version)
+		os.Exit(0)
+	}
 
-	switch backend {
-	case "redis":
+	resolvedPolicyPath := *policyPath
+	if resolvedPolicyPath == "" {
+		resolvedPolicyPath = os.Getenv("HEIMDALLR_POLICY_PATH")
+	}
+	if resolvedPolicyPath == "" {
+		resolvedPolicyPath = defaultPolicyPath
+	}
+
+	resolvedBackend := *backend
+	if resolvedBackend == "" {
+		resolvedBackend = os.Getenv("HEIMDALLR_BACKEND")
+	}
+	if resolvedBackend == "" {
+		resolvedBackend = string(defaultBackend)
+	}
+
+	switch Backend(resolvedBackend) {
+	case BackendMemory, BackendRedis:
+		// ok
+	default:
+		log.Fatalf("unknown backend %q (must be 'memory' or 'redis')", resolvedBackend)
+	}
+
+	resolvedGcInterval := *gcInterval
+	if resolvedBackend == string(BackendMemory) {
+		if resolvedGcInterval == 0 {
+			envGcInterval := os.Getenv("HEIMDALLR_GC_INTERVAL")
+			if envGcInterval != "" {
+				var err error
+				resolvedGcInterval, err = time.ParseDuration(envGcInterval)
+				if err != nil {
+					log.Fatalf("could not parse HEIMDALLR_GC_INTERVAL: %v", err)
+				}
+			}
+		}
+		if resolvedGcInterval == 0 {
+			resolvedGcInterval = defaultGcInterval
+		}
+	}
+
+	var client *redis.Client
+	if resolvedBackend == string(BackendRedis) {
 		redisURL := os.Getenv("HEIMDALLR_REDIS_URL")
-		client, err := redisstore.NewClient(ctx, redisstore.Config{URL: redisURL})
+		var err error
+		client, err = redisstore.NewClient(context.Background(), redisstore.Config{URL: redisURL})
 		if err != nil {
 			log.Fatalf("redis client: %v", err)
 		}
 		defer client.Close()
-		fwStore, err = redisstore.NewFixedWindowStore(client, 10, 10*time.Second)
-		//if err != nil {
-		//			log.Fatalf("redis fixed window store: %v", err)
-		//}
-		//tbStore, err = redisstore.NewTokenBucketStore(client, 10, 1)
-		//if err != nil {
-		//	log.Fatalf("redis token bucket store: %v", err)
-		//}
-		//slStore, err = redisstore.NewSlidingLogStore(client, 10, 10*time.Second)
-		//scStore, err = redisstore.NewSlidingCounterStore(client, 10, 10*time.Second)
-	case "memory", "":
-		//fwStore = memorystore.NewFixedWindowStore()
-		//store, err := memorystore.NewTokenBucketStore(60, 0.5, time.Minute)
-		//store, err := memorystore.NewSlidingLogStore(10, 10*time.Second, time.Minute)
-		//store, err := memorystore.NewSlidingCounterStore(10, 10*time.Second)
-		//defer store.Close()
-		//if err != nil {
-		//	log.Fatalf("could not instantiate store: %v", err)
-		//}
-	default:
-		log.Fatalf("unkown backend %q", backend)
 	}
 
-	limiter, err := ratelimit.NewLimiter(fwStore, 10)
-	//limiter, err := ratelimit.NewTokenBucketLimiter(tbStore, 10, 1)
-	//limiter, err := ratelimit.NewSlidingLogLimiter(slStore, 10, 10*time.Second)
-	//limiter, err := ratelimit.NewSlidingCounterLimiter(scStore, 10, 10*time.Second)
-	//if err != nil {
-	//	log.Fatalf("could not instantiate the limiter: %v", err)
-	//}
+	opts := BuildOptions{
+		Backend:     Backend(resolvedBackend),
+		RedisClient: client,
+		GCInterval:  resolvedGcInterval,
+	}
 
-	disp := dispatcher.NewDispatcher(limiter)
+	policies, err := policy.LoadFromFile(resolvedPolicyPath)
+	if err != nil {
+		log.Fatalf("loading policies from %q: %v", resolvedPolicyPath, err)
+	}
+
+	var entries []dispatcher.Entry
+	for _, p := range policies {
+		limiter, err := BuildLimiterFromPolicy(p, opts)
+		if err != nil {
+			log.Fatalf("building limiter for policy %q: %v", p.Name, err)
+		}
+		entries = append(entries, dispatcher.Entry{Policy: p, Limiter: limiter})
+	}
+
+	disp, err := dispatcher.NewDispatcher(entries)
+	if err != nil {
+		log.Fatalf("initializing dispatcher: %v", err)
+	}
 	server := grpcserver.NewServer(disp)
 
 	listener, err := net.Listen("tcp", ":50051")

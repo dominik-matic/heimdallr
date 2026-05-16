@@ -1,0 +1,29 @@
+policies:
+  - name: login
+    match: "user:*:login"
+    algorithm: sliding_log
+    sliding_log:
+      limit: 5
+      window: 60s
+
+  - name: search
+    match: "api:search:*"
+    algorithm: token_bucket
+    token_bucket:
+      limit: 200
+      refill_rate: 100.0
+
+  - name: api
+    match: "api:*"
+    algorithm: sliding_counter
+    sliding_counter:
+      limit: 1000
+      window: 1m
+
+  - name: default
+    match: "*"
+    algorithm: fixed_window
+    fixed_window:
+      limit: 10
+      window: 10s
+
