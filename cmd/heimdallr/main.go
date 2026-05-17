@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 
 const (
 	Version           = "dev"
+	defaultPort       = "50051"
 	defaultPolicyPath = "./policy.yml"
 	defaultBackend    = BackendMemory
 	defaultGcInterval = time.Second
@@ -31,6 +33,7 @@ const (
 func main() {
 	var (
 		policyPath  = flag.String("policy", "", "path to policy YAML file")
+		port        = flag.String("port", "", "port to run heimdallr on")
 		backend     = flag.String("backend", "", "which backend to use, options: memory, redis")
 		gcInterval  = flag.Duration("gcinterval", 0, "garbage collector interval, only relevant for memory backend")
 		showVersion = flag.Bool("version", false, "print version and exit")
@@ -47,6 +50,19 @@ func main() {
 	if *showVersion {
 		fmt.Printf("heimdallr %s\n", Version)
 		os.Exit(0)
+	}
+
+	resolvedPort := *port
+	if resolvedPort == "" {
+		resolvedPort = os.Getenv("HEIMDALLR_PORT")
+	}
+	if resolvedPort == "" {
+		resolvedPort = defaultPort
+	}
+
+	portInt, err := strconv.Atoi(resolvedPort)
+	if err != nil || portInt < 1 || portInt > 65535 {
+		log.Fatalf("invalid port %q: must be a number between 1 and 65535", resolvedPort)
 	}
 
 	resolvedPolicyPath := *policyPath
@@ -126,7 +142,7 @@ func main() {
 	}
 	server := grpcserver.NewServer(disp)
 
-	listener, err := net.Listen("tcp", ":50051")
+	listener, err := net.Listen("tcp", ":"+resolvedPort)
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
 	}
