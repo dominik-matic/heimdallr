@@ -11,7 +11,7 @@ policies:
     algorithm: token_bucket
     token_bucket:
       limit: 200
-      refill_rate: 100.0
+      refill_rate: 5
 
   - name: api
     match: "api:*"
