@@ -3,6 +3,10 @@ package ratelimit
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/dominik-matic/heimdallr/internal/metrics"
 )
 
 type CheckResult struct {
@@ -20,25 +24,36 @@ type Store interface {
 // potentially add middlewares later, like an observability layer or
 // something like that.
 type Limiter struct {
+	name  string
 	store Store
 	limit int64
 }
 
-func NewLimiter(store Store, limit int64) (*Limiter, error) {
+func NewLimiter(name string, store Store, limit int64) (*Limiter, error) {
+	if name == "" {
+		return nil, fmt.Errorf("name cannot be empty")
+	}
 	if store == nil {
 		return nil, fmt.Errorf("store cannot be nil")
 	}
 	if limit < 1 {
 		return nil, fmt.Errorf("limit must be at least 1")
 	}
-	return &Limiter{store: store, limit: limit}, nil
+	return &Limiter{name: name, store: store, limit: limit}, nil
 }
 
 func (l *Limiter) Check(ctx context.Context, key string) (CheckResult, error) {
+	start := time.Now()
 	allowed, remaining, retryAfterMs, err := l.store.Consume(ctx, key)
+
+	metrics.Duration.WithLabelValues(l.name).Observe(time.Since(start).Seconds())
+
 	if err != nil {
 		return CheckResult{}, err
 	}
+
+	metrics.Requests.WithLabelValues(l.name, strconv.FormatBool(allowed)).Inc()
+
 	return CheckResult{
 		Allowed:      allowed,
 		Remaining:    remaining,

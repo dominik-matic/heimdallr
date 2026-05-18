@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	"github.com/dominik-matic/heimdallr/internal/metrics"
 	"github.com/dominik-matic/heimdallr/internal/policy"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 )
@@ -51,5 +52,6 @@ func (d *Dispatcher) Check(ctx context.Context, key string) (ratelimit.CheckResu
 			return e.Limiter.Check(ctx, key)
 		}
 	}
+	metrics.NoMatch.Inc()
 	return ratelimit.CheckResult{}, ErrNoMatchingPolicy
 }

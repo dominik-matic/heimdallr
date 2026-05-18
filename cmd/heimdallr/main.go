@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -16,23 +17,26 @@ import (
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 	"github.com/dominik-matic/heimdallr/internal/grpcserver"
 	"github.com/dominik-matic/heimdallr/internal/store/redisstore"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
 
 const (
-	Version           = "dev"
-	defaultPort       = "50051"
-	defaultPolicyPath = "./policy.yml"
-	defaultBackend    = BackendMemory
-	defaultGcInterval = time.Second
+	Version            = "dev"
+	defaultPort        = "50051"
+	defaultMetricsPort = "9090"
+	defaultPolicyPath  = "./policy.yml"
+	defaultBackend     = BackendMemory
+	defaultGcInterval  = time.Second
 )
 
 type Config struct {
 	ShowVersion bool
 	PolicyPath  string
 	Port        string
+	MetricsPort string
 	Backend     Backend
 	GCInterval  time.Duration
 	RedisURL    string
@@ -62,6 +66,7 @@ func resolveConfig() (*Config, error) {
 	var (
 		policyPath  = flag.String("policy", "", "path to policy YAML file")
 		port        = flag.String("port", "", "port to run heimdallr on")
+		metricsPort = flag.String("metricsport", "", "port for the Prometheus metrics endpoint")
 		backend     = flag.String("backend", "", "which backend to use, options: memory, redis")
 		redisURL    = flag.String("redisurl", "", "redis URL")
 		gcInterval  = flag.Duration("gcinterval", 0, "garbage collector interval, only relevant for memory backend")
@@ -80,6 +85,12 @@ func resolveConfig() (*Config, error) {
 	portInt, err := strconv.Atoi(resolvedPort)
 	if err != nil || portInt < 1 || portInt > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be a number between 1 and 65535", resolvedPort)
+	}
+
+	resolvedMetricsPort := resolveString(*metricsPort, "HEIMDALLR_METRICS_PORT", defaultMetricsPort)
+	metricsPortInt, err := strconv.Atoi(resolvedMetricsPort)
+	if err != nil || metricsPortInt < 1 || metricsPortInt > 65535 {
+		return nil, fmt.Errorf("invalid metrics port %q: must be a number between 1 and 65535", resolvedMetricsPort)
 	}
 
 	resolvedPolicyPath := resolveString(*policyPath, "HEIMDALLR_POLICY_PATH", defaultPolicyPath)
@@ -103,6 +114,7 @@ func resolveConfig() (*Config, error) {
 		ShowVersion: *showVersion,
 		PolicyPath:  resolvedPolicyPath,
 		Port:        resolvedPort,
+		MetricsPort: resolvedMetricsPort,
 		Backend:     Backend(resolvedBackend),
 		GCInterval:  resolvedGcInterval,
 		RedisURL:    resolvedRedisURL,
@@ -130,6 +142,16 @@ func handleSignals(disp *dispatcher.Dispatcher, grpcServer *grpc.Server, policyP
 			grpcServer.GracefulStop()
 			return
 		}
+	}
+}
+
+func serveMetrics(port string) {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	addr := ":" + port
+	log.Printf("metrics listening on %s", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Printf("metrics server stopped: %v", err)
 	}
 }
 
@@ -181,6 +203,7 @@ func main() {
 	reflection.Register(grpcServer)
 
 	go handleSignals(disp, grpcServer, cfg.PolicyPath, opts)
+	go serveMetrics(cfg.MetricsPort)
 
 	log.Printf("listening on %s", listener.Addr())
 	if err := grpcServer.Serve(listener); err != nil {

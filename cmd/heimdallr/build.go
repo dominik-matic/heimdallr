@@ -53,7 +53,7 @@ func buildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limi
 		if err != nil {
 			return nil, err
 		}
-		return ratelimit.NewLimiter(store, p.FixedWindow.Limit)
+		return ratelimit.NewLimiter(p.Name, store, p.FixedWindow.Limit)
 	case "token_bucket":
 		if p.TokenBucket == nil {
 			return nil, fmt.Errorf("policy %q: token_bucket params missing", p.Name)
@@ -67,7 +67,7 @@ func buildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limi
 		if err != nil {
 			return nil, err
 		}
-		return ratelimit.NewLimiter(store, p.TokenBucket.Limit)
+		return ratelimit.NewLimiter(p.Name, store, p.TokenBucket.Limit)
 	case "sliding_log":
 		if p.SlidingLog == nil {
 			return nil, fmt.Errorf("policy %q: sliding_log params missing", p.Name)
@@ -81,7 +81,7 @@ func buildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limi
 		if err != nil {
 			return nil, err
 		}
-		return ratelimit.NewLimiter(store, p.SlidingLog.Limit)
+		return ratelimit.NewLimiter(p.Name, store, p.SlidingLog.Limit)
 	case "sliding_counter":
 		if p.SlidingCounter == nil {
 			return nil, fmt.Errorf("policy %q: sliding_counter params missing", p.Name)
@@ -95,7 +95,7 @@ func buildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limi
 		if err != nil {
 			return nil, err
 		}
-		return ratelimit.NewLimiter(store, p.SlidingCounter.Limit)
+		return ratelimit.NewLimiter(p.Name, store, p.SlidingCounter.Limit)
 	default:
 		return nil, fmt.Errorf("unknown algorithm %q", p.Algorithm)
 	}
