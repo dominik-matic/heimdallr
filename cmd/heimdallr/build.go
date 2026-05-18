@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 	"github.com/dominik-matic/heimdallr/internal/policy"
 	"github.com/dominik-matic/heimdallr/internal/ratelimit"
 	"github.com/dominik-matic/heimdallr/internal/store/memorystore"
@@ -24,7 +25,7 @@ type BuildOptions struct {
 	GCInterval  time.Duration
 }
 
-func BuildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limiter, error) {
+func buildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limiter, error) {
 	if opts.Backend == BackendRedis && opts.RedisClient == nil {
 		return nil, fmt.Errorf("redis backend requires a non-nil client")
 	}
@@ -98,4 +99,21 @@ func BuildLimiterFromPolicy(p policy.Policy, opts BuildOptions) (*ratelimit.Limi
 	default:
 		return nil, fmt.Errorf("unknown algorithm %q", p.Algorithm)
 	}
+}
+
+func loadAndBuildEntries(policyPath string, opts BuildOptions) ([]dispatcher.Entry, error) {
+	policies, err := policy.LoadFromFile(policyPath)
+	if err != nil {
+		return nil, fmt.Errorf("loading policies: %w", err)
+	}
+
+	var entries []dispatcher.Entry
+	for _, p := range policies {
+		limiter, err := buildLimiterFromPolicy(p, opts)
+		if err != nil {
+			return nil, fmt.Errorf("building limiter for policy %q: %w", p.Name, err)
+		}
+		entries = append(entries, dispatcher.Entry{Policy: p, Limiter: limiter})
+	}
+	return entries, nil
 }

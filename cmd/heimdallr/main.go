@@ -15,7 +15,6 @@ import (
 	pb "github.com/dominik-matic/heimdallr/api/proto/heimdallr/v1"
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
 	"github.com/dominik-matic/heimdallr/internal/grpcserver"
-	"github.com/dominik-matic/heimdallr/internal/policy"
 	"github.com/dominik-matic/heimdallr/internal/store/redisstore"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
@@ -30,11 +29,41 @@ const (
 	defaultGcInterval = time.Second
 )
 
-func main() {
+type Config struct {
+	ShowVersion bool
+	PolicyPath  string
+	Port        string
+	Backend     Backend
+	GCInterval  time.Duration
+	RedisURL    string
+}
+
+func resolveString(cliVal, envVarName, defaultVal string) string {
+	if cliVal != "" {
+		return cliVal
+	}
+	if v := os.Getenv(envVarName); v != "" {
+		return v
+	}
+	return defaultVal
+}
+
+func resolveDuration(cliVal time.Duration, envVarName string, defaultVal time.Duration) (time.Duration, error) {
+	if cliVal != 0 {
+		return cliVal, nil
+	}
+	if v := os.Getenv(envVarName); v != "" {
+		return time.ParseDuration(v)
+	}
+	return defaultVal, nil
+}
+
+func resolveConfig() (*Config, error) {
 	var (
 		policyPath  = flag.String("policy", "", "path to policy YAML file")
 		port        = flag.String("port", "", "port to run heimdallr on")
 		backend     = flag.String("backend", "", "which backend to use, options: memory, redis")
+		redisURL    = flag.String("redisurl", "", "redis URL")
 		gcInterval  = flag.Duration("gcinterval", 0, "garbage collector interval, only relevant for memory backend")
 		showVersion = flag.Bool("version", false, "print version and exit")
 	)
@@ -47,69 +76,78 @@ func main() {
 
 	flag.Parse()
 
-	if *showVersion {
+	resolvedPort := resolveString(*port, "HEIMDALLR_PORT", defaultPort)
+	portInt, err := strconv.Atoi(resolvedPort)
+	if err != nil || portInt < 1 || portInt > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be a number between 1 and 65535", resolvedPort)
+	}
+
+	resolvedPolicyPath := resolveString(*policyPath, "HEIMDALLR_POLICY_PATH", defaultPolicyPath)
+	resolvedBackend := resolveString(*backend, "HEIMDALLR_BACKEND", string(defaultBackend))
+
+	var resolvedGcInterval time.Duration
+	var resolvedRedisURL string
+	switch Backend(resolvedBackend) {
+	case BackendMemory:
+		resolvedGcInterval, err = resolveDuration(*gcInterval, "HEIMDALLR_GC_INTERVAL", defaultGcInterval)
+		if err != nil {
+			return nil, fmt.Errorf("HEIMDALLR_GC_INTERVAL: %w", err)
+		}
+	case BackendRedis:
+		resolvedRedisURL = resolveString(*redisURL, "HEIMDALLR_REDIS_URL", "")
+	default:
+		return nil, fmt.Errorf("unknown backend %q (must be 'memory' or 'redis')", resolvedBackend)
+	}
+
+	return &Config{
+		ShowVersion: *showVersion,
+		PolicyPath:  resolvedPolicyPath,
+		Port:        resolvedPort,
+		Backend:     Backend(resolvedBackend),
+		GCInterval:  resolvedGcInterval,
+		RedisURL:    resolvedRedisURL,
+	}, nil
+}
+
+func handleSignals(disp *dispatcher.Dispatcher, grpcServer *grpc.Server, policyPath string, opts BuildOptions) {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	for sig := range sigCh {
+		switch sig {
+		case syscall.SIGHUP:
+			entries, err := loadAndBuildEntries(policyPath, opts)
+			if err != nil {
+				log.Printf("reload failed (keeping current config): %v", err)
+				continue
+			}
+			if err := disp.Reload(entries); err != nil {
+				log.Printf("dispatcher reload failed: %v", err)
+				continue
+			}
+			log.Println("policies reloaded")
+		case syscall.SIGINT, syscall.SIGTERM:
+			log.Println("shutting down...")
+			grpcServer.GracefulStop()
+			return
+		}
+	}
+}
+
+func main() {
+	cfg, err := resolveConfig()
+	if err != nil {
+		log.Fatalf("resolving config: %v", err)
+	}
+
+	if cfg.ShowVersion {
 		fmt.Printf("heimdallr %s\n", Version)
 		os.Exit(0)
 	}
 
-	resolvedPort := *port
-	if resolvedPort == "" {
-		resolvedPort = os.Getenv("HEIMDALLR_PORT")
-	}
-	if resolvedPort == "" {
-		resolvedPort = defaultPort
-	}
-
-	portInt, err := strconv.Atoi(resolvedPort)
-	if err != nil || portInt < 1 || portInt > 65535 {
-		log.Fatalf("invalid port %q: must be a number between 1 and 65535", resolvedPort)
-	}
-
-	resolvedPolicyPath := *policyPath
-	if resolvedPolicyPath == "" {
-		resolvedPolicyPath = os.Getenv("HEIMDALLR_POLICY_PATH")
-	}
-	if resolvedPolicyPath == "" {
-		resolvedPolicyPath = defaultPolicyPath
-	}
-
-	resolvedBackend := *backend
-	if resolvedBackend == "" {
-		resolvedBackend = os.Getenv("HEIMDALLR_BACKEND")
-	}
-	if resolvedBackend == "" {
-		resolvedBackend = string(defaultBackend)
-	}
-
-	switch Backend(resolvedBackend) {
-	case BackendMemory, BackendRedis:
-		// ok
-	default:
-		log.Fatalf("unknown backend %q (must be 'memory' or 'redis')", resolvedBackend)
-	}
-
-	resolvedGcInterval := *gcInterval
-	if resolvedBackend == string(BackendMemory) {
-		if resolvedGcInterval == 0 {
-			envGcInterval := os.Getenv("HEIMDALLR_GC_INTERVAL")
-			if envGcInterval != "" {
-				var err error
-				resolvedGcInterval, err = time.ParseDuration(envGcInterval)
-				if err != nil {
-					log.Fatalf("could not parse HEIMDALLR_GC_INTERVAL: %v", err)
-				}
-			}
-		}
-		if resolvedGcInterval == 0 {
-			resolvedGcInterval = defaultGcInterval
-		}
-	}
-
 	var client *redis.Client
-	if resolvedBackend == string(BackendRedis) {
-		redisURL := os.Getenv("HEIMDALLR_REDIS_URL")
+	if cfg.Backend == BackendRedis {
 		var err error
-		client, err = redisstore.NewClient(context.Background(), redisstore.Config{URL: redisURL})
+		client, err = redisstore.NewClient(context.Background(), redisstore.Config{URL: cfg.RedisURL})
 		if err != nil {
 			log.Fatalf("redis client: %v", err)
 		}
@@ -117,23 +155,14 @@ func main() {
 	}
 
 	opts := BuildOptions{
-		Backend:     Backend(resolvedBackend),
+		Backend:     cfg.Backend,
 		RedisClient: client,
-		GCInterval:  resolvedGcInterval,
+		GCInterval:  cfg.GCInterval,
 	}
 
-	policies, err := policy.LoadFromFile(resolvedPolicyPath)
+	entries, err := loadAndBuildEntries(cfg.PolicyPath, opts)
 	if err != nil {
-		log.Fatalf("loading policies from %q: %v", resolvedPolicyPath, err)
-	}
-
-	var entries []dispatcher.Entry
-	for _, p := range policies {
-		limiter, err := BuildLimiterFromPolicy(p, opts)
-		if err != nil {
-			log.Fatalf("building limiter for policy %q: %v", p.Name, err)
-		}
-		entries = append(entries, dispatcher.Entry{Policy: p, Limiter: limiter})
+		log.Fatalf("load and build entries: %v", err)
 	}
 
 	disp, err := dispatcher.NewDispatcher(entries)
@@ -142,7 +171,7 @@ func main() {
 	}
 	server := grpcserver.NewServer(disp)
 
-	listener, err := net.Listen("tcp", ":"+resolvedPort)
+	listener, err := net.Listen("tcp", ":"+cfg.Port)
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
 	}
@@ -151,13 +180,7 @@ func main() {
 	pb.RegisterRateLimiterServer(grpcServer, server)
 	reflection.Register(grpcServer)
 
-	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
-		log.Println("shutting down...")
-		grpcServer.GracefulStop()
-	}()
+	go handleSignals(disp, grpcServer, cfg.PolicyPath, opts)
 
 	log.Printf("listening on %s", listener.Addr())
 	if err := grpcServer.Serve(listener); err != nil {
