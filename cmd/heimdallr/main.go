@@ -62,6 +62,18 @@ func resolveDuration(cliVal time.Duration, envVarName string, defaultVal time.Du
 	return defaultVal, nil
 }
 
+func validatePort(port string) error {
+	p, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("port must be a number: %w", err)
+	}
+	if p < 1 || p > 65535 {
+		return fmt.Errorf("port must be between 1 and 65535")
+	}
+
+	return nil
+}
+
 func resolveConfig() (*Config, error) {
 	var (
 		policyPath  = flag.String("policy", "", "path to policy YAML file")
@@ -82,15 +94,13 @@ func resolveConfig() (*Config, error) {
 	flag.Parse()
 
 	resolvedPort := resolveString(*port, "HEIMDALLR_PORT", defaultPort)
-	portInt, err := strconv.Atoi(resolvedPort)
-	if err != nil || portInt < 1 || portInt > 65535 {
-		return nil, fmt.Errorf("invalid port %q: must be a number between 1 and 65535", resolvedPort)
+	if err := validatePort(resolvedPort); err != nil {
+		return nil, fmt.Errorf("port %q: %w", resolvedPort, err)
 	}
 
 	resolvedMetricsPort := resolveString(*metricsPort, "HEIMDALLR_METRICS_PORT", defaultMetricsPort)
-	metricsPortInt, err := strconv.Atoi(resolvedMetricsPort)
-	if err != nil || metricsPortInt < 1 || metricsPortInt > 65535 {
-		return nil, fmt.Errorf("invalid metrics port %q: must be a number between 1 and 65535", resolvedMetricsPort)
+	if err := validatePort(resolvedMetricsPort); err != nil {
+		return nil, fmt.Errorf("metrics port %q: %w", resolvedMetricsPort, err)
 	}
 
 	resolvedPolicyPath := resolveString(*policyPath, "HEIMDALLR_POLICY_PATH", defaultPolicyPath)
@@ -100,6 +110,7 @@ func resolveConfig() (*Config, error) {
 	var resolvedRedisURL string
 	switch Backend(resolvedBackend) {
 	case BackendMemory:
+		var err error
 		resolvedGcInterval, err = resolveDuration(*gcInterval, "HEIMDALLR_GC_INTERVAL", defaultGcInterval)
 		if err != nil {
 			return nil, fmt.Errorf("HEIMDALLR_GC_INTERVAL: %w", err)
