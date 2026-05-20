@@ -23,8 +23,9 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
+var Version = "dev"
+
 const (
-	Version            = "dev"
 	defaultPort        = "50051"
 	defaultMetricsPort = "9090"
 	defaultPolicyPath  = "./policy.yml"
