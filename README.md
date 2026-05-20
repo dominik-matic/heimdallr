@@ -45,12 +45,17 @@ Heimdallr is a sidecar service that other services consult to ask *"should I let
 ```bash
 git clone https://github.com/dominik-matic/heimdallr.git
 cd heimdallr
+
+# build via Makefile
+make build
+
+# or with raw go
 go build -o heimdallr ./cmd/heimdallr
 
 # Memory backend (default)
 ./heimdallr
 
-# Or with Redis (in another terminal: docker run --rm -p 6379:6379 redis:latest)
+# Or with Redis
 HEIMDALLR_BACKEND=redis HEIMDALLR_REDIS_URL=redis://localhost:6379 ./heimdallr
 ```
 
@@ -113,7 +118,7 @@ curl http://localhost:9090/metrics | grep heimdallr
 
 **Each layer has one job.** The gRPC server translates protocol, the dispatcher routes by key pattern, the Limiter is a thin facade for cross-cutting concerns (metrics), and the Store is the algorithm's atomic state machine.
 
-The dependency graph is one-way: `grpcserver` → `dispatcher` → `ratelimit` ← `memorystore`/`redisstore`. The `ratelimit.Store` interface is consumed by the limiter and implemented by the store packages — a textbook example of "interfaces belong in the package that consumes them" in Go.
+The dependency graph is one-way: `grpcserver` → `dispatcher` → `ratelimit` ← `memorystore`/`redisstore`. 
 
 ---
 
@@ -227,7 +232,7 @@ policies:
 
 **Order matters**: the dispatcher evaluates top-to-bottom and stops at the first match. Put specific patterns above generic ones; `"*"` should always be last (or omitted if you want a `no_matching_policy` error to be a real signal).
 
-**Window strings** use Go's `time.ParseDuration` syntax: `60s`, `1m`, `1h`, `500ms`, etc. Sub-second windows are rejected at load time.
+**Window strings** use Go's `time.ParseDuration` syntax: `60s`, `1m`, `1h`, `500ms`, etc.
 
 ---
 
