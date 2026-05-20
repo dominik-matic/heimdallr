@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/dominik-matic/heimdallr/internal/dispatcher"
+	"github.com/fsnotify/fsnotify"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 )
@@ -22,22 +25,26 @@ type app struct {
 	Opts          BuildOptions
 }
 
+func reloadPolicies(a *app) {
+	entries, err := loadAndBuildEntries(a.PolicyPath, a.Opts)
+	if err != nil {
+		log.Printf("reload failed (keeping current config): %v", err)
+		return
+	}
+	if err := a.Dispatcher.Reload(entries); err != nil {
+		log.Printf("dispatcher reload failed: %v", err)
+		return
+	}
+	log.Println("policies reloaded")
+}
+
 func handleSignals(a *app) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	for sig := range sigCh {
 		switch sig {
 		case syscall.SIGHUP:
-			entries, err := loadAndBuildEntries(a.PolicyPath, a.Opts)
-			if err != nil {
-				log.Printf("reload failed (keeping current config): %v", err)
-				continue
-			}
-			if err := a.Dispatcher.Reload(entries); err != nil {
-				log.Printf("dispatcher reload failed: %v", err)
-				continue
-			}
-			log.Println("policies reloaded")
+			reloadPolicies(a)
 		case syscall.SIGINT, syscall.SIGTERM:
 			log.Println("shutting down...")
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -65,4 +72,50 @@ func serveMetrics(port string) *http.Server {
 		}
 	}()
 	return server
+}
+
+func watchPolicyFile(a *app) error {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		return fmt.Errorf("creating watcher: %w", err)
+	}
+
+	dir := filepath.Dir(a.PolicyPath)
+	if err := watcher.Add(dir); err != nil {
+		watcher.Close()
+		return fmt.Errorf("watching directory %q, %w", dir, err)
+	}
+
+	go func() {
+		defer watcher.Close()
+
+		targetName := filepath.Base(a.PolicyPath)
+		var debounce <-chan time.Time
+
+		for {
+			select {
+			case event, ok := <-watcher.Events:
+				if !ok {
+					return // channel closed
+				}
+				if filepath.Base(event.Name) != targetName {
+					continue // ignore changes made to files other than policy file
+				}
+				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename|fsnotify.Chmod) != 0 {
+					debounce = time.After(100 * time.Millisecond)
+				}
+			case <-debounce:
+				debounce = nil
+				log.Println("policy file changed, reloading...")
+				reloadPolicies(a)
+
+			case err, ok := <-watcher.Errors:
+				if !ok {
+					return // channel closed
+				}
+				log.Printf("fsnotify error: %v", err)
+			}
+		}
+	}()
+	return nil
 }

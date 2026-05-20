@@ -64,13 +64,18 @@ func main() {
 	reflection.Register(grpcServer)
 
 	metricsServer := serveMetrics(cfg.MetricsPort)
-	go handleSignals(&app{
+	a := &app{
 		Dispatcher:    disp,
 		GRPCServer:    grpcServer,
 		MetricsServer: metricsServer,
 		PolicyPath:    cfg.PolicyPath,
 		Opts:          opts,
-	})
+	}
+	go handleSignals(a)
+
+	if err := watchPolicyFile(a); err != nil {
+		log.Printf("could not set up policy watcher: %v (SIGHUP reload still works)", err)
+	}
 
 	log.Printf("listening on %s", listener.Addr())
 	if err := grpcServer.Serve(listener); err != nil {
