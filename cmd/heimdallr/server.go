@@ -18,11 +18,11 @@ import (
 )
 
 type app struct {
-	Dispatcher    *dispatcher.Dispatcher
-	GRPCServer    *grpc.Server
-	MetricsServer *http.Server
-	PolicyPath    string
-	Opts          BuildOptions
+	Dispatcher *dispatcher.Dispatcher
+	GRPCServer *grpc.Server
+	OpsServer  *http.Server
+	PolicyPath string
+	Opts       BuildOptions
 }
 
 func reloadPolicies(a *app) {
@@ -49,8 +49,8 @@ func handleSignals(a *app) {
 			log.Println("shutting down...")
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := a.MetricsServer.Shutdown(ctx); err != nil {
-				log.Printf("metrics server shutdown error: %v", err)
+			if err := a.OpsServer.Shutdown(ctx); err != nil {
+				log.Printf("ops server shutdown error: %v", err)
 			}
 			a.GRPCServer.GracefulStop()
 			return
@@ -58,17 +58,21 @@ func handleSignals(a *app) {
 	}
 }
 
-func serveMetrics(port string) *http.Server {
+func serveOps(port string) *http.Server {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok\n"))
+	})
 	server := &http.Server{
 		Addr:    ":" + port,
 		Handler: mux,
 	}
 	go func() {
-		log.Printf("metrics listening on %s", server.Addr)
+		log.Printf("ops endpoints listening on %s", server.Addr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Printf("metrics server stopped: %v", err)
+			log.Printf("ops server stopped: %v", err)
 		}
 	}()
 	return server

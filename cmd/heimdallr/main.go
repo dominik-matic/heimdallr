@@ -63,13 +63,13 @@ func main() {
 	pb.RegisterRateLimiterServer(grpcServer, server)
 	reflection.Register(grpcServer)
 
-	metricsServer := serveMetrics(cfg.MetricsPort)
+	opsServer := serveOps(cfg.OpsPort)
 	a := &app{
-		Dispatcher:    disp,
-		GRPCServer:    grpcServer,
-		MetricsServer: metricsServer,
-		PolicyPath:    cfg.PolicyPath,
-		Opts:          opts,
+		Dispatcher: disp,
+		GRPCServer: grpcServer,
+		OpsServer:  opsServer,
+		PolicyPath: cfg.PolicyPath,
+		Opts:       opts,
 	}
 	go handleSignals(a)
 

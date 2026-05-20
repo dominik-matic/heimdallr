@@ -11,18 +11,18 @@ import (
 var Version = "dev"
 
 const (
-	defaultPort        = "50051"
-	defaultMetricsPort = "9090"
-	defaultPolicyPath  = "./policy.yml"
-	defaultBackend     = BackendMemory
-	defaultGcInterval  = time.Second
+	defaultPort       = "50051"
+	defaultOpsPort    = "9090"
+	defaultPolicyPath = "./policy.yml"
+	defaultBackend    = BackendMemory
+	defaultGcInterval = time.Second
 )
 
 type Config struct {
 	ShowVersion bool
 	PolicyPath  string
 	Port        string
-	MetricsPort string
+	OpsPort     string
 	Backend     Backend
 	GCInterval  time.Duration
 	RedisURL    string
@@ -64,7 +64,7 @@ func resolveConfig() (*Config, error) {
 	var (
 		policyPath  = flag.String("policy", "", "path to policy YAML file")
 		port        = flag.String("port", "", "port to run heimdallr on")
-		metricsPort = flag.String("metricsport", "", "port for the Prometheus metrics endpoint")
+		opsPort     = flag.String("opsport", "", "port for the ops endpoints (/metrics, /healthz)")
 		backend     = flag.String("backend", "", "which backend to use, options: memory, redis")
 		redisURL    = flag.String("redisurl", "", "redis URL")
 		gcInterval  = flag.Duration("gcinterval", 0, "garbage collector interval, only relevant for memory backend")
@@ -84,9 +84,9 @@ func resolveConfig() (*Config, error) {
 		return nil, fmt.Errorf("port %q: %w", resolvedPort, err)
 	}
 
-	resolvedMetricsPort := resolveString(*metricsPort, "HEIMDALLR_METRICS_PORT", defaultMetricsPort)
-	if err := validatePort(resolvedMetricsPort); err != nil {
-		return nil, fmt.Errorf("metrics port %q: %w", resolvedMetricsPort, err)
+	resolvedOpsPort := resolveString(*opsPort, "HEIMDALLR_OPS_PORT", defaultOpsPort)
+	if err := validatePort(resolvedOpsPort); err != nil {
+		return nil, fmt.Errorf("ops port %q: %w", resolvedOpsPort, err)
 	}
 
 	resolvedPolicyPath := resolveString(*policyPath, "HEIMDALLR_POLICY_PATH", defaultPolicyPath)
@@ -111,7 +111,7 @@ func resolveConfig() (*Config, error) {
 		ShowVersion: *showVersion,
 		PolicyPath:  resolvedPolicyPath,
 		Port:        resolvedPort,
-		MetricsPort: resolvedMetricsPort,
+		OpsPort:     resolvedOpsPort,
 		Backend:     Backend(resolvedBackend),
 		GCInterval:  resolvedGcInterval,
 		RedisURL:    resolvedRedisURL,

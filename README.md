@@ -31,8 +31,9 @@ Heimdallr is a sidecar service that other services consult to ask *"should I let
 - **Four rate-limiting algorithms**: fixed window, token bucket, sliding window log, sliding window counter
 - **Two interchangeable backends**: in-memory (with periodic GC) and Redis (with atomic Lua scripts)
 - **Policy-driven dispatch**: YAML config with glob pattern matching on request keys
-- **Hot reload via `SIGHUP`**: validate-before-apply — broken config never takes down a running service
+- **Hot reload**: automatic via fsnotify when the policy file changes, with `SIGHUP` as a manual fallback. Validate-before-apply — broken config never takes down a running service
 - **Prometheus metrics**: per-policy request counter, latency histogram with backend-tuned buckets, no-match counter
+- **`/healthz` endpoint** alongside `/metrics` on the ops port — ready for Kubernetes liveness probes out of the box
 - **gRPC reflection** enabled for `grpcurl`-based debugging out of the box
 - **Configurable via CLI flags, env vars, or built-in defaults** with consistent precedence
 - **Graceful shutdown** on `SIGINT` / `SIGTERM`
@@ -170,7 +171,7 @@ Switching backends is a single environment variable (`HEIMDALLR_BACKEND=memory|r
 |---|---|---|
 | `--policy` | `./policy.yml` | Path to policy YAML file |
 | `--port` | `50051` | Port for the gRPC server |
-| `--metricsport` | `9090` | Port for the Prometheus metrics endpoint |
+| `--opsport` | `9090` | Port for the ops endpoints (`/metrics`, `/healthz`) |
 | `--backend` | `memory` | Backend: `memory` or `redis` |
 | `--redisurl` | (none) | Redis connection URL (required for Redis backend) |
 | `--gcinterval` | `1s` | GC sweep interval for memory backend |
@@ -184,7 +185,7 @@ Each CLI flag has a corresponding env var. Precedence: **CLI flag > env var > de
 |---|---|
 | `HEIMDALLR_POLICY_PATH` | `--policy` |
 | `HEIMDALLR_PORT` | `--port` |
-| `HEIMDALLR_METRICS_PORT` | `--metricsport` |
+| `HEIMDALLR_OPS_PORT` | `--opsport` |
 | `HEIMDALLR_BACKEND` | `--backend` |
 | `HEIMDALLR_REDIS_URL` | `--redisurl` |
 | `HEIMDALLR_GC_INTERVAL` | `--gcinterval` |
@@ -259,15 +260,29 @@ histogram_quantile(0.99, rate(heimdallr_check_duration_seconds_bucket[1m]))
 
 **Cardinality is bounded** by the number of policies (typically 10-50). Keys are deliberately *not* in labels — that would create unbounded series.
 
-### Hot reload
+### Health check
 
-Send `SIGHUP` to the process to reload policies from disk:
+A `/healthz` endpoint is exposed on the same port as `/metrics`. Returns `200 OK` whenever the process is responding — sufficient for Kubernetes liveness probes:
 
-```bash
-kill -HUP $(pgrep heimdallr)
+```yaml
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: 9090
+  initialDelaySeconds: 5
+  periodSeconds: 10
 ```
 
-On reload:
+The check is intentionally just a "process is alive" liveness signal. A future `/readyz` could add dependency-aware readiness (e.g., Redis ping for the Redis backend, dispatcher has entries) if richer signaling becomes needed.
+
+### Hot reload
+
+Two triggers, same behavior:
+
+- **Automatic** — an fsnotify watcher reloads the policy file whenever it changes on disk (debounced 100ms to coalesce multi-event saves). The watcher tracks the parent directory rather than the file itself, so it handles atomic-write editor saves (vim, IDEs) and Kubernetes ConfigMap symlink swaps cleanly.
+- **Manual** — send `SIGHUP` to the process: `kill -HUP $(pgrep heimdallr)`. Useful when you want to force reload without touching the file.
+
+On reload (either path):
 - The YAML is re-parsed and validated
 - New limiters are constructed
 - The dispatcher's entries are atomically swapped
@@ -295,20 +310,29 @@ EXPOSE 50051 9090
 ENTRYPOINT ["/heimdallr"]
 ```
 
-**Kubernetes**: mount the policy YAML as a `ConfigMap`, set `HEIMDALLR_POLICY_PATH` to point at it. For hot reload on config change, use `kubectl rollout restart` or wire up a sidecar that sends SIGHUP.
+**Kubernetes**: mount the policy YAML as a `ConfigMap`, set `HEIMDALLR_POLICY_PATH` to point at it. ConfigMap updates propagate automatically — the fsnotify watcher picks up the symlink swap that kubelet performs when the ConfigMap is updated, no pod restart or external sidecar needed.
 
 **systemd**: standard service unit pointing at the binary with `EnvironmentFile=` for configuration.
 
 ### Graceful shutdown
 
-`SIGINT` or `SIGTERM` triggers `grpcServer.GracefulStop()` — in-flight requests complete, no new connections accepted, then the process exits.
+`SIGINT` or `SIGTERM` triggers an ordered shutdown:
+
+1. Metrics HTTP server is closed via `http.Server.Shutdown(ctx)` (5-second deadline) — in-flight Prometheus scrapes complete, no new connections accepted.
+2. The gRPC server is closed via `grpcServer.GracefulStop()` — in-flight Check requests complete, no new connections accepted.
+3. The process exits.
+
+The order matters: gRPC's `GracefulStop` is what unblocks `main()`, so anything that needs to complete before the process dies must run first. Metrics shutdown is fast (scrapes are short), so the practical ordering cost is negligible.
 
 ---
 
 ## Development
 
 ```bash
-# Build
+# Build via the Makefile — injects the version from `git describe`
+make build
+
+# Or with raw go (Version stays "dev")
 go build ./cmd/heimdallr
 
 # Run with verbose flag help
@@ -317,6 +341,8 @@ go build ./cmd/heimdallr
 # Run with custom config
 ./heimdallr --policy=./policy.yml --port=50052
 ```
+
+The Makefile's `build` target uses `-ldflags "-X main.Version=$(git describe --tags --always --dirty)"` so released binaries self-identify. Bare `go build` skips the ldflags and the binary reports `dev`.
 
 ### Adding a new algorithm
 
@@ -387,7 +413,4 @@ These are deliberately deferred from v1, not oversights:
 - **Sharded locking in memory stores** — current memory stores hold a single mutex over the entire counters map. Under millions of unique keys, the sweep loop could pause request-serving briefly. The planned fix is a 256-way sharded map (hash-of-key → shard index), with each shard having its own mutex. The empty [`internal/store/memorystore/gc.go`](internal/store/memorystore/gc.go) file is a placeholder for shared sweeper infrastructure that would emerge from this refactor.
 - **TLS for the gRPC server** — currently plaintext, fine for in-cluster/sidecar use, but production deployments should add mTLS for defense-in-depth.
 - **Test coverage** — unit tests for each algorithm and store, integration tests for the gRPC layer. The `Clock` interface and `FakeClock` are already in place to make time-dependent tests trivial.
-- **fsnotify-based hot reload** — in addition to SIGHUP, automatically reload when the YAML file changes on disk. Useful for Kubernetes ConfigMap-driven workflows.
-- **Graceful shutdown of the metrics HTTP server** — currently abrupt; would use `http.Server.Shutdown(ctx)` properly.
-- **Build-time version injection** — replace the hardcoded `Version = "dev"` with `-ldflags "-X main.Version=$(git describe --tags --always --dirty)"` so production binaries self-identify.
-- **Per-policy retry policy** in the Redis client — currently inherits go-redis defaults; rate limiting has unusual retry semantics worth thinking through (a delayed deny is sometimes worse than a fast denial).
+- **Redis integration improvements** — the current client connects to a single Redis instance via URL with the standard go-redis defaults. Production deployments often want more: Sentinel-based HA (auto-failover), Cluster mode for horizontal sharding, TLS overrides for self-signed certs / custom CAs, background health monitoring with `/healthz` integration, rate-limiter-specific retry policies (e.g., "fail fast" — a delayed deny is sometimes worse than a fast denial), pool/command-level Prometheus metrics via `redisotel`, and read-replica routing for observability queries. Each item is enumerated as a commented future enhancement in [`internal/store/redisstore/client.go`](internal/store/redisstore/client.go).
