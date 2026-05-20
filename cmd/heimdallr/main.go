@@ -133,7 +133,7 @@ func resolveConfig() (*Config, error) {
 	}, nil
 }
 
-func handleSignals(disp *dispatcher.Dispatcher, grpcServer *grpc.Server, policyPath string, opts BuildOptions) {
+func handleSignals(disp *dispatcher.Dispatcher, grpcServer *grpc.Server, metricsServer *http.Server, policyPath string, opts BuildOptions) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	for sig := range sigCh {
@@ -151,20 +151,31 @@ func handleSignals(disp *dispatcher.Dispatcher, grpcServer *grpc.Server, policyP
 			log.Println("policies reloaded")
 		case syscall.SIGINT, syscall.SIGTERM:
 			log.Println("shutting down...")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := metricsServer.Shutdown(ctx); err != nil {
+				log.Printf("metrics server shutdown error: %v", err)
+			}
 			grpcServer.GracefulStop()
 			return
 		}
 	}
 }
 
-func serveMetrics(port string) {
+func serveMetrics(port string) *http.Server {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
-	addr := ":" + port
-	log.Printf("metrics listening on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Printf("metrics server stopped: %v", err)
+	server := &http.Server{
+		Addr:    ":" + port,
+		Handler: mux,
 	}
+	go func() {
+		log.Printf("metrics listening on %s", server.Addr)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Printf("metrics server stopped: %v", err)
+		}
+	}()
+	return server
 }
 
 func main() {
@@ -214,8 +225,8 @@ func main() {
 	pb.RegisterRateLimiterServer(grpcServer, server)
 	reflection.Register(grpcServer)
 
-	go handleSignals(disp, grpcServer, cfg.PolicyPath, opts)
-	go serveMetrics(cfg.MetricsPort)
+	metricsServer := serveMetrics(cfg.MetricsPort)
+	go handleSignals(disp, grpcServer, metricsServer, cfg.PolicyPath, opts)
 
 	log.Printf("listening on %s", listener.Addr())
 	if err := grpcServer.Serve(listener); err != nil {
