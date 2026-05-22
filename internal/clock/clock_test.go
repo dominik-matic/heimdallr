@@ -74,9 +74,7 @@ func TestFakeClock_ConcurrentNowAndAdvance(t *testing.T) {
 	stop := make(chan struct{})
 
 	for range readers {
-		readersWG.Add(1)
-		go func() {
-			defer readersWG.Done()
+		readersWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -85,17 +83,15 @@ func TestFakeClock_ConcurrentNowAndAdvance(t *testing.T) {
 					_ = fc.Now()
 				}
 			}
-		}()
+		})
 	}
 
 	for range writers {
-		writersWG.Add(1)
-		go func() {
-			defer writersWG.Done()
+		writersWG.Go(func() {
 			for range writerIters {
 				fc.Advance(time.Microsecond)
 			}
-		}()
+		})
 	}
 
 	writersWG.Wait()

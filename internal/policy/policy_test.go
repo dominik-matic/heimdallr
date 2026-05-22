@@ -14,7 +14,7 @@ func TestPolicy_Matches(t *testing.T) {
 		{"exact match", "user:alice", "user:alice", true},
 		{"exact non-match", "user:alice", "user:bob", false},
 		{"catchall", "*", "anything", true},
-		// path.Match's '*' does not cross ':' — wait, it actually does. The
+		// path.Match's '*' does indeed cross ':'. The
 		// only separator it respects is '/'. Verify that explicit behavior:
 		{"star crosses colon", "user:*", "user:alice:bob", true},
 		// path.Match treats '/' as a separator; a single '*' should NOT match
