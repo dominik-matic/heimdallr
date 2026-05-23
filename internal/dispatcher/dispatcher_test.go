@@ -187,7 +187,7 @@ func TestDispatcher_Reload_ValidationFailurePreservesOldEntries(t *testing.T) {
 
 	// Bad reload: entry with nil limiter.
 	bad := []Entry{{Policy: policy.Policy{Name: "broken", Match: "*"}, Limiter: nil}}
-	if err := d.Reload(bad); err == nil {
+	if _, err := d.Reload(bad); err == nil {
 		t.Fatalf("Reload with nil limiter should fail")
 	}
 
@@ -207,10 +207,10 @@ func TestDispatcher_Reload_EmptyEntriesRejected(t *testing.T) {
 		t.Fatalf("NewDispatcher: %v", err)
 	}
 
-	if err := d.Reload([]Entry{}); err == nil {
+	if _, err := d.Reload([]Entry{}); err == nil {
 		t.Errorf("Reload with empty entries should fail")
 	}
-	if err := d.Reload(nil); err == nil {
+	if _, err := d.Reload(nil); err == nil {
 		t.Errorf("Reload with nil entries should fail")
 	}
 }
@@ -223,8 +223,12 @@ func TestDispatcher_Reload_ReplacesEntries(t *testing.T) {
 	}
 
 	newEntry, newStore := makeEntry(t, "new", "user:*")
-	if err := d.Reload([]Entry{newEntry}); err != nil {
+	old, err := d.Reload([]Entry{newEntry})
+	if err != nil {
 		t.Fatalf("Reload: %v", err)
+	}
+	if len(old) != 1 || old[0].Policy.Name != "old" {
+		t.Errorf("expected Reload to return the displaced entry, got %+v", old)
 	}
 
 	if _, err := d.Check(context.Background(), "user:alice"); err != nil {
@@ -307,7 +311,7 @@ func TestDispatcher_ConcurrentCheckAndReload(t *testing.T) {
 			defer reloadersWG.Done()
 			for i := range reloadIterations {
 				e, _ := makeEntry(t, "reloader", "*")
-				if err := d.Reload([]Entry{e}); err != nil {
+				if _, err := d.Reload([]Entry{e}); err != nil {
 					t.Errorf("reloader %d iter %d: %v", id, i, err)
 					return
 				}

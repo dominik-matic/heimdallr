@@ -31,9 +31,13 @@ func reloadPolicies(a *app) {
 		log.Printf("reload failed (keeping current config): %v", err)
 		return
 	}
-	if err := a.Dispatcher.Reload(entries); err != nil {
+	old, err := a.Dispatcher.Reload(entries)
+	if err != nil {
 		log.Printf("dispatcher reload failed: %v", err)
 		return
+	}
+	for _, e := range old {
+		e.Limiter.Close()
 	}
 	log.Println("policies reloaded")
 }

@@ -24,25 +24,31 @@ type Dispatcher struct {
 
 func NewDispatcher(entries []Entry) (*Dispatcher, error) {
 	d := &Dispatcher{}
-	if err := d.Reload(entries); err != nil {
+	if _, err := d.Reload(entries); err != nil {
 		return nil, err
 	}
 	return d, nil
 }
 
-func (d *Dispatcher) Reload(entries []Entry) error {
+// Reload validates the new entries and atomically swaps them in. It returns
+// the displaced entries (or nil on the first load) so the caller can release
+// their resources, e.g. by calling Close on each Limiter.
+func (d *Dispatcher) Reload(entries []Entry) ([]Entry, error) {
 	if len(entries) == 0 {
-		return fmt.Errorf("entries cannot be empty")
+		return nil, fmt.Errorf("entries cannot be empty")
 	}
 	for i, e := range entries {
 		if e.Limiter == nil {
-			return fmt.Errorf("entry %d (policy %q): nil limiter", i, e.Policy.Name)
+			return nil, fmt.Errorf("entry %d (policy %q): nil limiter", i, e.Policy.Name)
 		}
 	}
 	cp := make([]Entry, len(entries))
 	copy(cp, entries)
-	d.entries.Store(&cp)
-	return nil
+	oldPtr := d.entries.Swap(&cp)
+	if oldPtr == nil {
+		return nil, nil
+	}
+	return *oldPtr, nil
 }
 
 func (d *Dispatcher) Check(ctx context.Context, key string) (ratelimit.CheckResult, error) {

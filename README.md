@@ -298,8 +298,8 @@ On reload (either path):
 - If anything fails, the old config stays in place and the error is logged — the service never enters a broken state
 
 **What's preserved across reload**:
-- Redis backend: yes, state lives in Redis, persists across reloads (and restarts)
-- Memory backend: counters reset for policies whose parameters changed; surviving policies keep their state
+- Redis backend: yes — state lives in Redis (outside the process), so it survives both reloads and restarts.
+- Memory backend: no — every reload builds fresh stores for every policy, so counters reset across the board. The displaced limiters are released so their sweeper goroutines exit cleanly. A future enhancement could reuse stores whose parameters haven't changed to preserve in-flight counters; not currently implemented.
 
 ### Deployment patterns
 

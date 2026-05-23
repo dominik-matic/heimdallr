@@ -20,6 +20,13 @@ type Store interface {
 	Consume(ctx context.Context, key string) (bool, int64, int64, error)
 }
 
+// storeCloser is the optional interface a Store can implement to release
+// background resources (e.g. a sweeper goroutine) when it is no longer
+// referenced. Stores that need no cleanup simply don't implement it.
+type storeCloser interface {
+	Close()
+}
+
 // Limiter is a thin facade in front of a Store, mainly here so we could
 // potentially add middlewares later, like an observability layer or
 // something like that.
@@ -60,4 +67,10 @@ func (l *Limiter) Check(ctx context.Context, key string) (CheckResult, error) {
 		Limit:        l.limit,
 		RetryAfterMs: retryAfterMs,
 	}, nil
+}
+
+func (l *Limiter) Close() {
+	if c, ok := l.store.(storeCloser); ok {
+		c.Close()
+	}
 }
