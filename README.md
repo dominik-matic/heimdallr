@@ -1,6 +1,10 @@
 # Heimdallr
 
-> A distributed gRPC rate-limiting sidecar in Go.
+> *Watching every request* — a distributed gRPC rate-limiting sidecar in Go.
+
+[![test](https://github.com/dominik-matic/heimdallr/actions/workflows/test.yml/badge.svg)](https://github.com/dominik-matic/heimdallr/actions/workflows/test.yml)
+[![license](https://img.shields.io/github/license/dominik-matic/heimdallr)](LICENSE)
+[![Go Report Card](https://goreportcard.com/badge/github.com/dominik-matic/heimdallr)](https://goreportcard.com/report/github.com/dominik-matic/heimdallr)
 
 ---
 
