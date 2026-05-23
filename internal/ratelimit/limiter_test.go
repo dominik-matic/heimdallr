@@ -40,11 +40,11 @@ func TestNewLimiter_Validation(t *testing.T) {
 	validStore := &mockStore{}
 
 	tests := []struct {
-		name     string
-		limName  string
-		store    Store
-		limit    int64
-		wantErr  bool
+		name    string
+		limName string
+		store   Store
+		limit   int64
+		wantErr bool
 	}{
 		{"valid", "policy-1", validStore, 10, false},
 		{"empty name", "", validStore, 10, true},
