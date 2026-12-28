@@ -51,6 +51,7 @@ jobs:
           images: ghcr.io/dominik-matic/heimdallr
           tags: |
             type=sha
+            type=raw,value={{branch}}-{{sha}}-{{date 'YYYYMMDDHHmmss'}}
             type=raw,value=latest
 
       - uses: docker/build-push-action@v6
